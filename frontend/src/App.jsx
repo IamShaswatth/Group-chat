@@ -30,24 +30,51 @@ function App() {
   }, []);
 
   const handleUnlock = (code, callback) => {
-    if (!socket) {
-      callback(false);
+    if (!socket || !socket.connected) {
+      console.warn("Socket not connected");
+      callback(false); // Immediate failure if not connected
       return;
     }
 
-    // Capture access_denied just for this attempt
+    let isHandled = false;
+
+    // Handler for access denied
     const denyHandler = () => {
-      callback(false);
-      socket.off('access_denied', denyHandler);
+      if (isHandled) return;
+      isHandled = true;
+      callback(false); // Notify failure
     };
 
-    // Allow time for authenticated result to come in
-    // Note: 'authenticated' handler in useEffect handles the success case state update
-    // We just need to know if it failed to call callback(false)
-    socket.on('access_denied', denyHandler);
+    // Handler for successful authentication (captured via event, but we need to stop the timeout)
+    // The main state update happens in the useEffect 'authenticated' listener.
+    // We just need a way to know "it didn't fail" so we don't trigger the timeout callback.
+    // However, the cleanest way with the current setup is to rely on the side-effect of 
+    // `isAuthenticated` changing, which unmounts AccessGate.
+    // But we still need to clean up the timer.
 
-    // We can also wrap the success in a one-time handler to call callback(true)
-    // but the state change to isAuthenticated will unmount AccessGate anyway.
+    // We can wrap the emit in a promise-like structure or just set a timeout.
+
+    // Setup listeners
+    socket.once('access_denied', denyHandler);
+
+    // We also need to listen for success just to cancel the timeout/deny handler for this specific attempt
+    const authHandler = () => {
+      if (isHandled) return;
+      isHandled = true;
+      // callback(true); // We don't strictly need this as the UI switches, but good for completeness if we changed logic
+    };
+    socket.once('authenticated', authHandler);
+
+    // Timeout after 5 seconds
+    setTimeout(() => {
+      if (!isHandled) {
+        isHandled = true;
+        socket.off('access_denied', denyHandler);
+        socket.off('authenticated', authHandler);
+        console.warn("Authentication timed out");
+        callback(false); // Treat as failure/timeout
+      }
+    }, 5000);
 
     socket.emit('authenticate', code);
   };

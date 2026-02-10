@@ -6,7 +6,14 @@ const cors = require('cors');
 const { generateAnonId } = require('./utils');
 
 const app = express();
+
 app.use(cors());
+
+// Health check route for deployment
+app.get('/', (req, res) => {
+    res.send('Server is running');
+});
+
 
 const server = http.createServer(app);
 const io = new Server(server, {
